@@ -1,85 +1,12 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hospital exchange · HL7 to FHIR</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#163144;font:15px/1.55 system-ui}
-header{background:#102b3e;color:white;padding:22px 5%;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-header b{font-size:20px}header span{color:#8be9d1;margin-right:auto}
-main{width:min(1280px,92%);margin:30px auto}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-1px;margin:0}
-p{margin:4px 0 20px;color:#435c6e}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-section{background:white;border:1px solid #d9e2e8;border-radius:16px;padding:22px;min-width:0;margin-bottom:18px}
-small{color:#086c60;font-weight:750;letter-spacing:1.5px}h2{margin:4px 0 12px;font-size:20px}
-input,button,select{padding:10px 12px;border:1px solid #cbd9df;background:white;border-radius:8px;font:inherit;max-width:100%}
-button{color:white;background:#096659;font-weight:bold;cursor:pointer;border:none}button:hover{background:#074d44}
-textarea,pre{width:100%;height:224px;border-radius:10px;padding:14px;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;font:14px/1.65 monospace}
-textarea{background:#f5f8fa;border:1px solid #dae4eb;color:#163144;margin:12px 0}
-pre{height:280px;background:#102b3e;color:#b3f2da;margin:0 0 10px}
-#status{font-weight:650;color:#075e53}#status.error{color:#a33621}
-.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px;justify-content:space-between}
-#list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px;margin-top:16px}
-article{background:#f2f7f8;padding:16px;border-radius:10px;white-space:pre-line;overflow-wrap:anywhere}
-article b{display:block;margin-bottom:8px}footer{font-size:13px;color:#466377}
-@media(max-width:760px){.grid{display:block}section{padding:15px}}
-</style>
-<header><b>Hospital exchange</b><span>HL7 v2 → FHIR R4</span><input type="password" id="key" placeholder="API key if configured" aria-label="API key"><button id="refresh">Connect</button></header>
-<main><h1>Follow a patient message</h1>
-<p>Choose a synthetic example, send it, then inspect the resources and the receiving hospital’s records. Use fictional data only.</p>
-<div class="grid">
-<section><small>01 / HOSPITAL A</small><h2>Outgoing message</h2>
-<select aria-label="Example message" id="pick"></select><textarea spellcheck="false" aria-label="HL7 message" id="msg"></textarea>
-<div class="row"><button id="send">Send message →</button><span id="mode"></span></div></section>
-<section><small>02 / INTEGRATION ENGINE</small><h2>FHIR transaction</h2>
-<pre id="json">Waiting for a message…</pre><div id="status" role="status"></div></section></div>
-<section><small>03 / HOSPITAL B</small><div class="row"><h2>Received records</h2><input type="search" id="query" placeholder="Search name or MRN" aria-label="Search records"></div>
-<div id="list"></div></section><footer id="metrics"></footer></main>
-<script>
-const el=id=>document.getElementById(id);
-let samples={},records=[];
-function statusLine(text,error=false){el('status').textContent=text;el('status').className=error?'error':''}
-async function api(path,body){
- const headers={'X-API-Key':el('key').value,'Content-Type':'text/plain'};
- const res=await fetch(path,{headers,method:body===undefined?'GET':'POST',body});
- const data=await res.json();
- if(!res.ok)throw Error(res.status+' · '+data.detail);
- return [data,res.headers.get('X-Elapsed-Ms')];
-}
-function show(){
- const list=el('list');list.replaceChildren();
- for(const p of records.filter(x=>x.resourceType==='Patient')){
-  const title=[p.name[0].given?.[0],p.name[0].family,p.identifier[0].value].filter(Boolean).join(' · ');
-  if(!title.toLowerCase().includes(el('query').value.toLowerCase()))continue;
-  const card=document.createElement('article'),head=document.createElement('b');
-  head.textContent=title;card.append(head);
-  for(const r of records.filter(x=>x.subject?.reference==='Patient/'+p.id)){
-   if(r.resourceType==='Encounter')card.append('Visit · '+r.class.code+' · '+r.status+'\n');
-   else card.append(r.code.text+' · '+(r.valueString??[r.valueQuantity.value,r.valueQuantity.unit].join(' '))+' '+(r.interpretation?.[0].coding[0].code||'')+'\n');
-  }
-  list.append(card);
- }
- if(!list.children.length)list.textContent='No matching records.';
-}
-async function update(){
- records=(await api('/records'))[0];show();
- const m=(await api('/metrics'))[0];el('mode').textContent=m.mode;
- el('metrics').textContent='Mean ingestion time · '+(m.mean_ms??'—')+' ms   |   HTTP responses · '+JSON.stringify(m.responses);
-}
-async function connect(){
- try{
- samples=(await api('/samples'))[0];el('pick').replaceChildren();
- for(const k of Object.keys(samples).sort())el('pick').add(new Option(k.replaceAll('_',' '),k));
- el('pick').onchange();await update();statusLine('Connected');
- }catch(e){statusLine(e.message,true)}
-}
-el('pick').onchange=()=>el('msg').value=samples[el('pick').value];
-el('query').oninput=show;el('refresh').onclick=connect;
-el('send').onclick=async()=>{
- el('send').disabled=true;
- try{
- const [result,ms]=await api('/ingest-hl7',el('msg').value);
- el('json').textContent=JSON.stringify(result.bundle,null,2);
- statusLine('200 · '+result.event+' · '+(result.replay?'Already processed':'Stored')+' · '+ms+' ms');
- }catch(e){el('json').textContent='No transaction returned';statusLine(e.message,true)}
- finally{el('send').disabled=false;try{await update()}catch(e){statusLine(e.message,true)}}
-};
-connect();
-</script></html>
+<!-- dashboard/index.html -->
+<!DOCTYPE html>
+<html>
+<head><title>Hospital B - Patient Viewer</title></head>
+<body>
+  <h1>Hospital System B — Patient Lookup</h1>
+  <input id="familyName" placeholder="Search by family name">
+  <button onclick="search()">Search</button>
+  <div id="results"></div>
+  <script src="app.js"></script>
+</body>
+</html>

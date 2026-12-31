@@ -6,7 +6,7 @@
 
 **Hospital A sends a lab result. How does Hospital B know which patient it belongs to?**
 
-This integration engine reads an HL7 v2 message, resolves the patient by hospital authority and medical record number, and builds a FHIR R4 transaction. The receiving dashboard displays the result alongside the patient’s visits. You can inspect both formats in the same browser tab.
+This integration engine reads an HL7 v2 message, resolves the patient by hospital authority and medical record number, and builds a FHIR R4 transaction. Hospital B uses the patient lookup page from the project guide. The API returns the full transaction bundle.
 
 | Input event | FHIR resources | What changes |
 | --- | --- | --- |
@@ -23,17 +23,17 @@ python -m pip install -r requirements.txt
 python -m uvicorn engine.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open [the dashboard](http://127.0.0.1:8000). Local mode uses SQLite and requires no Docker container, API key or external dataset.
+### Search for a patient
 
-### Follow one visit
+1. In a second terminal, run the command below from the repository root.
+2. Open [Hospital System B — Patient Lookup](http://127.0.0.1:8000/) and search for **Example**.
+3. Inspect [the stored records](http://127.0.0.1:8000/records) to see the linked Encounter. Use [the API documentation](http://127.0.0.1:8000/docs) to inspect the ingestion response.
 
-1. Send **01 admit 1**. Search for `DEMO001` in Hospital B. The visit is in progress.
-2. Send **04 hb**. The haemoglobin result appears on the same record.
-3. Send **07 discharge**. The visit changes to finished. Inspect the start and end times in the JSON panel.
-4. Send it again. The engine recognises the message control ID and returns the previous transaction without writing another visit.
-5. Try **09 bad dob**. The engine rejects the invalid date before writing any resources.
+```bash
+curl -H "Content-Type: text/plain" --data-binary @samples/01_admit_1.hl7 http://127.0.0.1:8000/ingest-hl7
+```
 
-To see multiple observations in one transaction, send **03 admit 3** followed by **06 panel**. For a clean run, stop the server and set `BRIDGE_DB` to a fresh SQLite filename.
+The HTML comes directly from Phase 7 of the project guide. The [lookup script](dashboard/app.js) reads the same-origin local mirror so the page also works without HAPI. Submit synthetic messages through the API. The viewer shows demographics only.
 
 ## Inside the exchange
 
@@ -61,7 +61,7 @@ curl -H "Content-Type: text/plain" --data-binary @samples/05_glucose.hl7 http://
 | --- | --- |
 | `POST /ingest-hl7` | Submit a message and inspect the transaction bundle, replay flag and elapsed-time header |
 | `GET /records` | Read the receiver’s local resource list |
-| `GET /samples` | Load the 11 synthetic messages |
+| `GET /samples` | List the 11 synthetic messages |
 | `GET /metrics` | Inspect response counts and mean ingestion time |
 
 ## Verification

@@ -35,7 +35,7 @@ def connect():
 @app.middleware("http")
 async def access(request: Request, call_next):
     start = time.perf_counter()
-    if KEY and request.url.path != "/" and not secrets.compare_digest(
+    if KEY and request.url.path not in ("/", "/app.js") and not secrets.compare_digest(
             request.headers.get("X-API-Key", "").encode(), KEY.encode()):
         from fastapi.responses import JSONResponse
         response = JSONResponse({"detail": "API key required"}, 401)
@@ -124,6 +124,11 @@ async def ingest(request: Request):
 @app.get("/")
 def dashboard():
     return FileResponse(ROOT / "dashboard/index.html")
+
+
+@app.get("/app.js")
+def lookup_script():
+    return FileResponse(ROOT / "dashboard/app.js", media_type="text/javascript")
 
 
 @app.get("/samples")
