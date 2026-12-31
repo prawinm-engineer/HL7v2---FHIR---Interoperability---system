@@ -1,0 +1,8 @@
+services:
+  fhir-server:
+    image: hapiproject/hapi:latest
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      hapi.fhir.default_encoding: json
+      hapi.fhir.fhir_version: R4
